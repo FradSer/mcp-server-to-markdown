@@ -39,6 +39,16 @@
 npm install -g mcp-server-to-markdown
 ```
 
+## Docker
+
+在运行时传入 Cloudflare 环境变量。只挂载准备上传的文件，在工具调用中使用 /data 下的容器绝对路径。
+
+```sh
+docker build -t mcp-server-to-markdown .
+docker run --rm -i -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID \
+  -v "$PWD/input:/data:ro" mcp-server-to-markdown
+```
+
 ## MCP 客户端配置
 
 ### Cursor 集成
@@ -52,10 +62,10 @@ npm install -g mcp-server-to-markdown
       "mcpServers": {
         "to-markdown": {
           "command": "mcp-server-to-markdown",
-          "args": [
-            "CLOUDFLARE_API_TOKEN": "your_api_token"
+          "env": {
+            "CLOUDFLARE_API_TOKEN": "your_api_token",
             "CLOUDFLARE_ACCOUNT_ID": "your_account_id"
-          ]
+          }
         }
       }
     }
@@ -70,10 +80,10 @@ npm install -g mcp-server-to-markdown
   "mcpServers": {
     "to-markdown": {
       "command": "mcp-server-to-markdown",
-      "args": [
-            "CLOUDFLARE_API_TOKEN": "your_api_token"
-            "CLOUDFLARE_ACCOUNT_ID": "your_account_id"
-          ]
+      "env": {
+        "CLOUDFLARE_API_TOKEN": "your_api_token",
+        "CLOUDFLARE_ACCOUNT_ID": "your_account_id"
+      }
     }
   }
 }

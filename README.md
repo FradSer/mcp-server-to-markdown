@@ -49,6 +49,16 @@ Install globally using npm:
 npm install -g mcp-server-to-markdown
 ```
 
+## Docker
+
+Pass the two Cloudflare variables at runtime. Mount only the files you intend to upload and use their absolute paths under /data in tool calls.
+
+```sh
+docker build -t mcp-server-to-markdown .
+docker run --rm -i -e CLOUDFLARE_API_TOKEN -e CLOUDFLARE_ACCOUNT_ID \
+  -v "$PWD/input:/data:ro" mcp-server-to-markdown
+```
+
 ## MCP Client Configuration
 
 ### Cursor Integration
@@ -62,10 +72,10 @@ npm install -g mcp-server-to-markdown
       "mcpServers": {
         "to-markdown": {
           "command": "mcp-server-to-markdown",
-          "args": [
-            "CLOUDFLARE_API_TOKEN": "your_api_token"
+          "env": {
+            "CLOUDFLARE_API_TOKEN": "your_api_token",
             "CLOUDFLARE_ACCOUNT_ID": "your_account_id"
-          ]
+          }
         }
       }
     }
@@ -80,10 +90,10 @@ Add the following to your `claude_desktop_config.json`:
   "mcpServers": {
     "to-markdown": {
       "command": "mcp-server-to-markdown",
-      "args": [
-            "CLOUDFLARE_API_TOKEN": "your_api_token"
-            "CLOUDFLARE_ACCOUNT_ID": "your_account_id"
-          ]
+      "env": {
+        "CLOUDFLARE_API_TOKEN": "your_api_token",
+        "CLOUDFLARE_ACCOUNT_ID": "your_account_id"
+      }
     }
   }
 }
