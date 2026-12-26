@@ -4,10 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import dotenv from "dotenv";
 import fs from 'fs';
-import { exec } from 'child_process';
-import { promisify } from 'util';
-
-const execAsync = promisify(exec);
+import { basename } from 'node:path';
 
 dotenv.config();
 
@@ -62,69 +59,59 @@ class ToMarkdownServer {
       "to-markdown",
       "Generate markdown description for files including PDF (.pdf), Images (.jpeg, .jpg, .png, .webp, .svg), HTML (.html), XML (.xml), Microsoft Office (.xlsx, .xlsm, .xlsb, .xls, .et), Open Document Format (.ods), CSV (.csv), and Apple Documents (.numbers)",
       {
-        filePaths: z.array(z.string())
+        filePaths: z.array(z.string()).min(1)
           .describe("Array of absolute file paths to generate descriptions for")
       },
       async ({ filePaths }) => {
         const requestId = `req-${++this.requestCounter}`;
         log(`[${requestId}] Processing request for ${filePaths.length} files`);
         try {
-          // Validate files exist
+          const form = new FormData();
           for (const filePath of filePaths) {
-            if (!fs.existsSync(filePath)) {
-              throw new Error(`File not found: ${filePath}`);
+            if (!(await fs.promises.stat(filePath)).isFile()) {
+              throw new Error("A supplied path is not a regular file");
             }
-            log(`[${requestId}] Validated file exists: ${filePath}`);
+            // Preserve Node 18 support without requiring a curl executable.
+            const file = typeof fs.openAsBlob === "function"
+              ? await fs.openAsBlob(filePath)
+              : new Blob([await fs.promises.readFile(filePath)]);
+            form.append("files", file, basename(filePath));
           }
-          
-          // Build API endpoint URL
-          const apiEndpoint = `${CLOUDFLARE_API.BASE_URL}${CLOUDFLARE_API.TO_MARKDOWN(CLOUDFLARE_ACCOUNT_ID as string)}`;
-          
-          // Construct curl command
-          let curlCommand = `curl -s -X POST "${apiEndpoint}" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"`;
-          
-          // Add each file to the curl command
-          filePaths.forEach(filePath => {
-            curlCommand += ` -F "files=@${filePath}"`;
+
+          const account = encodeURIComponent(CLOUDFLARE_ACCOUNT_ID as string);
+          const endpoint = CLOUDFLARE_API.BASE_URL + CLOUDFLARE_API.TO_MARKDOWN(account);
+          const result = await fetch(endpoint, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` },
+            body: form,
+            redirect: "error"
           });
-          
-          log(`[${requestId}] Executing request to Cloudflare API`);
-          
-          const { stdout, stderr } = await execAsync(curlCommand);
-          
-          if (stderr) {
-            log(`[${requestId}] Warning - stderr output: ${stderr}`);
+          if (!result.ok) {
+            throw new Error(`Cloudflare API returned HTTP ${result.status}`);
           }
-          
-          // Parse and validate response
-          try {
-            const response = JSON.parse(stdout) as CloudflareResponse;
-            
-            if (!response.success) {
-              const errorMessages = response.errors?.map(e => e.message).join(', ') || 'Unknown error';
-              throw new Error(`Cloudflare API error: ${errorMessages}`);
-            }
-            
-            // Format successful response
-            const results = response.result.map(item => ({
-              filename: item.name,
-              mimeType: item.mimeType,
-              description: item.data,
-              tokens: item.tokens
-            }));
-            
-            log(`[${requestId}] Successfully generated descriptions for ${results.length} files`);
-            
-            return {
-              content: [{
-                type: "text" as const,
-                text: JSON.stringify(results, null, 2)
-              }]
-            };
-          } catch (parseError) {
-            log(`[${requestId}] Failed to parse API response: ${parseError instanceof Error ? parseError.message : String(parseError)}`);
-            throw new Error(`Failed to parse Cloudflare API response: ${parseError instanceof Error ? parseError.message : String(parseError)}`);
+
+          const response = await result.json() as CloudflareResponse;
+          if (!response.success || !Array.isArray(response.result)) {
+            const message = response.errors?.map(e => e.message).join(", ") || "Invalid response";
+            throw new Error(`Cloudflare API error: ${message}`);
           }
+
+          // Format successful response
+          const results = response.result.map(item => ({
+            filename: item.name,
+            mimeType: item.mimeType,
+            description: item.data,
+            tokens: item.tokens
+          }));
+
+          log(`[${requestId}] Successfully generated descriptions for ${results.length} files`);
+
+          return {
+            content: [{
+              type: "text" as const,
+              text: JSON.stringify(results, null, 2)
+            }]
+          };
         } catch (error) {
           log(`[${requestId}] Error: ${error instanceof Error ? error.message : String(error)}`);
           
